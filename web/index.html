@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SINUMERIK OPC UA 机床数据采集</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">S</span>
+      <div>
+        <h1>机床数据采集与监控</h1>
+        <p>SINUMERIK 840D sl / 828D · OPC UA</p>
+      </div>
+    </div>
+    <div class="conn-bar">
+      <span id="status-dot" class="status-dot disconnected"></span>
+      <span id="status-text" class="status-text">未连接</span>
+      <span id="status-endpoint" class="status-endpoint"></span>
+      <button id="btn-connect" class="btn btn-primary">连接</button>
+      <button id="btn-disconnect" class="btn">断开</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="monitor">实时监控</button>
+    <button class="tab" data-tab="tags">点位配置</button>
+    <button class="tab" data-tab="browse">节点浏览</button>
+    <button class="tab" data-tab="history">历史数据</button>
+    <button class="tab" data-tab="settings">连接设置</button>
+  </nav>
+
+  <main>
+    <!-- 实时监控 -->
+    <section id="tab-monitor" class="tab-panel active">
+      <div class="summary" id="summary-cards"></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>实时曲线</h2>
+          <div class="chart-controls">
+            <label>时间窗口
+              <select id="chart-window">
+                <option value="60">最近 1 分钟</option>
+                <option value="300" selected>最近 5 分钟</option>
+                <option value="900">最近 15 分钟</option>
+              </select>
+            </label>
+            <label class="checkbox"><input type="checkbox" id="pause-chart"> 暂停</label>
+          </div>
+        </div>
+        <div class="chart-selector" id="chart-selector"></div>
+        <div class="chart-wrap">
+          <canvas id="chart"></canvas>
+          <div class="chart-legend" id="chart-legend"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>全部点位实时值</h2><span id="point-count" class="muted"></span></div>
+        <div class="table-scroll">
+          <table class="data-table" id="live-table">
+            <thead><tr><th>点位名称</th><th>分组</th><th>实时值</th><th>单位</th><th>质量</th><th>更新时间</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 点位配置 -->
+    <section id="tab-tags" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>采集点位</h2>
+          <div class="actions">
+            <button class="btn btn-primary" id="btn-add-tag">新增点位</button>
+            <button class="btn" id="btn-import-preset">导入 SINUTRAIN 4.95 预设</button>
+            <button class="btn" id="btn-namespace">批量改命名空间</button>
+          </div>
+        </div>
+        <p class="hint">修改点位后会自动重载订阅。node_id 格式为 <code>ns=2;s=/Channel/Spindle/actSpeed[u1]</code>，
+          具体节点请用「节点浏览」确认。缩放系数用于单位换算，例如功率 W→kW 填 0.001。</p>
+        <div class="table-scroll">
+          <table class="data-table" id="tags-table">
+            <thead><tr>
+              <th>启用</th><th>名称</th><th>分组</th><th>NodeId</th><th>单位</th>
+              <th>缩放</th><th>偏移</th><th>小数位</th><th>采样(ms)</th><th>备注</th><th>操作</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 节点浏览 -->
+    <section id="tab-browse" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>OPC UA 地址空间</h2>
+          <div class="actions">
+            <input id="browse-node-id" class="input" placeholder="可选：指定节点 NodeId，留空从 Objects 开始" style="width:340px">
+            <button class="btn" id="btn-browse">浏览</button>
+            <button class="btn" id="btn-browse-refresh">刷新</button>
+          </div>
+        </div>
+        <p class="hint">需要先连接服务器。展开节点找到需要的变量，点击右侧「+」加入采集点位。</p>
+        <div id="browse-tree" class="tree"></div>
+      </div>
+    </section>
+
+    <!-- 历史数据 -->
+    <section id="tab-history" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>历史数据查询与导出</h2>
+          <div class="actions">
+            <button class="btn btn-primary" id="btn-export">导出 CSV</button>
+            <button class="btn btn-danger" id="btn-clear-history">清空历史</button>
+          </div>
+        </div>
+        <div class="filter-row">
+          <label>点位
+            <select id="history-tag" class="input"></select>
+          </label>
+          <label>时间范围
+            <select id="history-range" class="input">
+              <option value="300">最近 5 分钟</option>
+              <option value="3600" selected>最近 1 小时</option>
+              <option value="86400">最近 24 小时</option>
+              <option value="all">全部</option>
+            </select>
+          </label>
+          <button class="btn" id="btn-history-query">查询</button>
+        </div>
+        <div id="history-chart-wrap" class="chart-wrap">
+          <canvas id="history-chart"></canvas>
+        </div>
+        <div class="table-scroll" style="margin-top:12px">
+          <table class="data-table" id="history-table">
+            <thead><tr><th>时间</th><th>数值</th><th>质量</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>系统日志</h2></div>
+        <div id="log-list" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- 连接设置 -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="panel" style="max-width:680px">
+        <div class="panel-head"><h2>OPC UA 服务器连接参数</h2></div>
+        <form id="conn-form" class="form">
+          <label>端点地址 (Endpoint URL)
+            <input class="input" name="endpoint" required placeholder="opc.tcp://127.0.0.1:4840/sinumerik">
+          </label>
+          <div class="form-row">
+            <label>安全策略
+              <select class="input" name="security_policy">
+                <option value="None">None（无安全，测试用）</option>
+                <option value="Basic128Rsa15">Basic128Rsa15</option>
+                <option value="Basic256">Basic256</option>
+                <option value="Basic256Sha256">Basic256Sha256</option>
+                <option value="Aes128_Sha256_RsaOaep">Aes128_Sha256_RsaOaep</option>
+              </select>
+            </label>
+            <label>安全模式
+              <select class="input" name="security_mode">
+                <option value="None">None</option>
+                <option value="Sign">Sign</option>
+                <option value="SignAndEncrypt">SignAndEncrypt</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label>认证方式
+              <select class="input" name="auth" id="auth-select">
+                <option value="anonymous">匿名</option>
+                <option value="username">用户名/密码</option>
+              </select>
+            </label>
+          </div>
+          <div id="auth-fields" class="form-row hidden">
+            <label>用户名<input class="input" name="username"></label>
+            <label>密码<input class="input" type="password" name="password"></label>
+          </div>
+          <details>
+            <summary>证书文件路径（启用安全策略时填写）</summary>
+            <label>客户端证书<input class="input" name="client_cert" placeholder="client_cert.der"></label>
+            <label>客户端私钥<input class="input" name="client_key" placeholder="client_key.pem"></label>
+            <label>服务器证书<input class="input" name="server_cert" placeholder="server_cert.der"></label>
+          </details>
+          <label class="checkbox"><input type="checkbox" name="auto_reconnect" checked> 断线自动重连</label>
+          <label>重连间隔（秒）<input class="input" type="number" name="reconnect_interval" min="1" max="120" value="5"></label>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary">保存并重连</button>
+            <button type="button" class="btn" id="btn-discover">发现端点</button>
+          </div>
+        </form>
+        <div id="discover-result" class="discover-result"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- 点位编辑弹窗 -->
+  <div id="tag-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2 id="tag-modal-title">编辑点位</h2>
+        <button class="btn close" id="btn-close-modal">×</button>
+      </div>
+      <form id="tag-form" class="form">
+        <input type="hidden" name="id">
+        <div class="form-row">
+          <label>名称<input class="input" name="name" required></label>
+          <label>分组<input class="input" name="group" value="自定义"></label>
+        </div>
+        <label>NodeId<input class="input" name="node_id" required placeholder="ns=2;s=/Channel/..."></label>
+        <div class="form-row">
+          <label>单位<input class="input" name="unit"></label>
+          <label>缩放系数<input class="input" type="number" name="scale" value="1" step="any"></label>
+          <label>偏移量<input class="input" type="number" name="offset" value="0" step="any"></label>
+        </div>
+        <div class="form-row">
+          <label>小数位<input class="input" type="number" name="decimals" value="2" min="0" max="6"></label>
+          <label>采样间隔(ms)<input class="input" type="number" name="sample_interval" value="200" min="50" max="10000"></label>
+          <label>曲线颜色<input class="input" type="color" name="color" value="#2563eb" style="padding:2px;height:38px"></label>
+        </div>
+        <label>备注<textarea class="input" name="note" rows="2"></textarea></label>
+        <label class="checkbox"><input type="checkbox" name="enabled" checked> 启用采集</label>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary">保存</button>
+          <button type="button" class="btn" id="btn-cancel-tag">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
